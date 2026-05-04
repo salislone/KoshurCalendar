@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized Chinar Leaf: A symbol of Kashmiri culture -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L57.5,40 L71,35 L66,48 L81,54 L66,60 L71,73 L57.5,68 L55,80 L55,85 L53,85 L53,80 L50.5,68 L37,73 L42,60 L27,54 L42,48 L37,35 L50.5,40 Z" />
+
+    <!-- Minimal indicators representing a calendar/time -->
+    <path android:fillColor="#FFFFFF" android:pathData="M53,24a1,1 0 1,0 2,0a1,1 0 1,0 -2,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M53,84a1,1 0 1,0 2,0a1,1 0 1,0 -2,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M24,53a1,1 0 1,0 2,0a1,1 0 1,0 -2,0" />
+    <path android:fillColor="#FFFFFF" android:pathData="M84,53a1,1 0 1,0 2,0a1,1 0 1,0 -2,0" />
+</vector>
