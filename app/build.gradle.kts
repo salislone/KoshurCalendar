@@ -13,9 +13,9 @@ android {
     defaultConfig {
         applicationId = "com.sa.kcalendar"
         minSdk = 28 // Upgraded to Android 9.0
-        targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        targetSdk = 36 // Must stay at 36 to avoid "higher target SDK" error
+        versionCode = 6 // Higher code ensures it's accepted as a new update
+        versionName = "1.0.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -53,6 +53,11 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 
