@@ -26,7 +26,7 @@ class NotificationWorker(
         val remoteConfigRepository = app.remoteConfigRepository
         
         return try {
-            // Background Remote Config & Live Push Broadcast Sync
+            // Automated Background Sync for Live Broadcast Notifications
             remoteConfigRepository.syncConfig()
 
             val festivals = repository.getAllFestivals().first()
@@ -60,7 +60,6 @@ class NotificationWorker(
                 }
             }
             
-            // Check for Hijri sync prompt (29th or 30th of Hijri month)
             val hijriToday = HijriEngine.getIslamicForGregorian(today)
             if (hijriToday.day >= 29) {
                 showSyncNotification(hijriToday)
@@ -68,7 +67,7 @@ class NotificationWorker(
             
             Result.success()
         } catch (e: Exception) {
-            Result.failure()
+            Result.retry()
         }
     }
 

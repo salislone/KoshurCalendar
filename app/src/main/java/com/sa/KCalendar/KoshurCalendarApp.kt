@@ -46,14 +46,15 @@ class KoshurCalendarApp : Application() {
             .add(KotlinJsonAdapterFactory())
             .build()
             
+        // Fast 5-second network timeouts for high-speed responsiveness
         val okHttpClient = OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .writeTimeout(5, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .addInterceptor { chain ->
                 val request = chain.request().newBuilder()
-                    .header("User-Agent", "KoshurCalendar-App/1.0.6")
+                    .header("User-Agent", "KoshurCalendar-App/1.2.1")
                     .header("Cache-Control", "no-cache")
                     .build()
                 chain.proceed(request)
@@ -82,12 +83,12 @@ class KoshurCalendarApp : Application() {
 
                 seedDatabase()
                 initHijriEngine()
-                scheduleNotificationWorker()
+                scheduleAutomatedBackgroundSync()
                 
-                kotlinx.coroutines.delay(2000)
+                // Immediate background update on app launch
                 configRepo.syncConfig()
             } catch (e: Exception) {
-                Log.e(TAG, "Critical startup failure", e)
+                Log.e(TAG, "Startup init failure", e)
             }
         }
     }
@@ -152,7 +153,7 @@ class KoshurCalendarApp : Application() {
             h.add(Festival(0, "Guru Nanak Dev Ji's Birthday", "2026-11-24", null, null, null, "Guru Nanak Dev Ji Jayanti. (All J&K)", FestivalType.ANNEXURE_A))
             h.add(Festival(0, "Christmas Day", "2026-12-25", null, null, null, "Christmas Day. (All J&K)", FestivalType.ANNEXURE_A))
 
-            // --- 2027 GENERAL HOLIDAYS (EXCLUDING MUSLIM DYNAMIC) ---
+            // --- 2027 GENERAL HOLIDAYS ---
             h.add(Festival(0, "Guru Gobind Singh Ji's Birthday", "2027-01-15", null, null, null, "Guru Gobind Singh Ji's Birthday anniversary. (All J&K)", FestivalType.ANNEXURE_A))
             h.add(Festival(0, "Republic Day", "2027-01-26", null, null, null, "National Day of India. (All J&K)", FestivalType.ANNEXURE_A))
             h.add(Festival(0, "Mahashivratri (Herath)", "2027-03-06", null, null, null, "Kashmiri Pandit Shivratri Festival. (All J&K)", FestivalType.ANNEXURE_A))
@@ -207,12 +208,22 @@ class KoshurCalendarApp : Application() {
         }
     }
 
-    private fun scheduleNotificationWorker() {
+    private fun scheduleAutomatedBackgroundSync() {
         try {
-            val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(24, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            // Automated WorkManager Sync every 15 Minutes when Connected
+            val syncConstraints = Constraints.Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            WorkManager.getInstance(this).enqueueUniquePeriodicWork("festival_notification_work", ExistingPeriodicWorkPolicy.KEEP, workRequest)
+
+            val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(syncConstraints)
+                .build()
+
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                "realtime_broadcast_sync",
+                ExistingPeriodicWorkPolicy.REPLACE,
+                workRequest
+            )
         } catch (e: Exception) { }
     }
 }

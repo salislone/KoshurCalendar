@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okio.Buffer
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -43,7 +44,6 @@ class RemoteConfigRepository(
     private val configKey = stringPreferencesKey("cached_config")
     private val adapter = moshi.adapter(RemoteConfig::class.java).lenient()
 
-    // Primary: Google Sheets Apps Script API / JSON. Secondary Fallback: GitHub Raw JSON
     private val GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbyY362P9qb3K_4C8yPww_JnXE45s3fW785cHrX63elqZKbAR_ztir0fvhblGoRna3-ZxQ/exec"
     private val CONFIG_URL = "https://raw.githubusercontent.com/salone1/JKCalendarApp/refs/heads/main/config.json"
     private val FESTIVALS_URL = "https://raw.githubusercontent.com/salone1/JKCalendarApp/refs/heads/main/festivals.json"
@@ -55,7 +55,7 @@ class RemoteConfigRepository(
     val syncStatus: StateFlow<SyncResult> = _syncStatus.asStateFlow()
 
     init {
-        // Load persistence
+        // Instant load from memory/DataStore cache on startup
         repositoryScope.launch {
             context.dataStore.data.map { it[configKey] }.firstOrNull()?.let { cachedJson ->
                 try {
@@ -65,28 +65,28 @@ class RemoteConfigRepository(
                         _remoteConfigFlow.value = config
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Cache load failed", e)
+                    Log.e(TAG, "Cache load error", e)
                 }
             }
         }
     }
 
-    suspend fun syncConfig(): Result<RemoteConfig> {
+    suspend fun syncConfig(): Result<RemoteConfig> = withContext(Dispatchers.IO) {
         if (!com.sa.kcalendar.util.NetworkUtils.isNetworkAvailable(context)) {
             _syncStatus.value = SyncResult.Error("No internet connection")
-            return Result.failure(Exception("No network"))
+            return@withContext Result.failure(Exception("No network"))
         }
 
         _syncStatus.value = SyncResult.Syncing
         
-        return try {
+        try {
             val timestamp = System.currentTimeMillis()
             
-            // 1. Fetch Config (Attempt Google Sheets first, fallback to GitHub)
+            // 1. High-Speed Fetch (Google Sheets API -> Fallback GitHub JSON)
             val parsedConfig = try {
                 configService.getAppConfig("$GOOGLE_SHEETS_URL?action=getConfig&t=$timestamp")
             } catch (e: Exception) {
-                Log.w(TAG, "Google Sheets fetch failed, trying GitHub fallback: ${e.message}")
+                Log.w(TAG, "Primary API timeout, using fallback: ${e.message}")
                 try {
                     configService.getAppConfig("$CONFIG_URL?t=$timestamp")
                 } catch (e2: Exception) {
@@ -96,7 +96,7 @@ class RemoteConfigRepository(
                 }
             }
             
-            // 2. Fetch Festivals (Optional, won't stop sync if it fails)
+            // 2. Fetch Festivals (Optional)
             try {
                 val remoteFestivals = configService.getExtraFestivals("$FESTIVALS_URL?t=$timestamp")
                 if (remoteFestivals.isNotEmpty()) {
@@ -106,19 +106,17 @@ class RemoteConfigRepository(
                     }
                     festivalDao.insertFestivals(combined.map { it.toEntity() })
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Optional festivals sync failed: ${e.message}")
-            }
+            } catch (e: Exception) { }
 
-            // 3. Apply Engine Logic
+            // 3. Update Logic Engine
             applyEngineUpdate(parsedConfig)
 
-            // 4. Trigger Live Broadcast Notification if present
+            // 4. Trigger Real-Time Notification if present
             parsedConfig.broadcastNotification?.let { broadcast ->
                 NotificationHelper.handleBroadcastNotification(context, broadcast)
             }
 
-            // 5. Update Persistence
+            // 5. Save Successful Update to Cache
             val finalizedConfig = parsedConfig.copy(
                 lastUpdated = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
             )
@@ -130,16 +128,17 @@ class RemoteConfigRepository(
             Result.success(finalizedConfig)
             
         } catch (e: Exception) {
-            Log.e(TAG, "Sync process failed", e)
+            Log.e(TAG, "Sync failed", e)
             val errorMsg = when {
                 e is java.net.UnknownHostException -> "Server not reachable"
                 e is java.net.SocketTimeoutException -> "Connection timed out"
                 e is retrofit2.HttpException -> "Server error: ${e.code()}"
-                e is com.squareup.moshi.JsonDataException -> "Data format error"
                 else -> e.localizedMessage ?: "Sync failed"
             }
             _syncStatus.value = SyncResult.Error(errorMsg)
-            Result.failure(e)
+            
+            // Retain last successful cache state on error
+            _remoteConfigFlow.value?.let { Result.success(it) } ?: Result.failure(e)
         }
     }
 
@@ -162,9 +161,7 @@ class RemoteConfigRepository(
                     reader.skipValue()
                 }
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Streaming parse error", e)
-        }
+        } catch (e: Exception) { }
         
         return if (found) merged else null
     }
@@ -188,9 +185,7 @@ class RemoteConfigRepository(
     private fun applyEngineUpdate(config: RemoteConfig) {
         try {
             HijriEngine.updateConfig(config.islamicOverrides, config.knownMonthLengths)
-        } catch (e: Exception) {
-            Log.e(TAG, "Engine logical update failed (skipping logic update)", e)
-        }
+        } catch (e: Exception) { }
     }
 
     fun clearSyncStatus() { _syncStatus.value = SyncResult.Idle }

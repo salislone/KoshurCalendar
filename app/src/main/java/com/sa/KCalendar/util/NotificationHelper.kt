@@ -26,13 +26,13 @@ object NotificationHelper {
         val lastSeenId = context.notificationDataStore.data.map { it[LAST_SEEN_NOTIF_KEY] }.firstOrNull()
         if (lastSeenId == broadcast.id) return // Already displayed
 
-        // Post Notification
+        // Post High-Priority Notification immediately
         showNotification(
             context = context,
             notificationId = broadcast.id.hashCode(),
             title = if (broadcast.title.isNotEmpty()) broadcast.title else "Koshur Calendar Update",
             message = broadcast.body,
-            channelId = "live_broadcast_channel",
+            channelId = "live_broadcast_channel_high",
             channelName = "Live Admin Updates"
         )
 
@@ -45,8 +45,8 @@ object NotificationHelper {
         notificationId: Int,
         title: String,
         message: String,
-        channelId: String = "general_channel",
-        channelName: String = "General Notifications"
+        channelId: String = "live_broadcast_channel_high",
+        channelName: String = "Live Admin Updates"
     ) {
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -56,8 +56,10 @@ object NotificationHelper {
                 channelName,
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Important updates from Koshur Calendar"
+                description = "Real-time updates from Koshur Calendar Admin"
                 enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 250, 250)
+                lockscreenVisibility = NotificationCompat.VISIBILITY_PUBLIC
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -77,7 +79,8 @@ object NotificationHelper {
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
