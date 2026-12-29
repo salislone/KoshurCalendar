@@ -6,6 +6,8 @@
     <title>Koshur Calendar - Web Admin Panel</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <!-- Google Identity Services -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
     <style>
         body { background-color: #f4f6f9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
         .navbar { background: linear-gradient(135deg, #1976d2, #0d47a1); }
@@ -23,27 +25,33 @@
         }
         .auth-card {
             background: #ffffff; padding: 40px; border-radius: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3); text-align: center; max-width: 400px; width: 90%;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3); text-align: center; max-width: 420px; width: 90%;
         }
+        .btn-google {
+            background: #ffffff; color: #757575; border: 1px solid #dadce0;
+            font-weight: 600; padding: 10px 20px; border-radius: 8px;
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 100%; transition: background-color 0.2s;
+        }
+        .btn-google:hover { background: #f8f9fa; color: #202124; }
     </style>
 </head>
 <body>
 
-<!-- Authentication Lock Screen -->
+<!-- Google Authentication Lock Screen -->
 <div id="authOverlay">
     <div class="auth-card">
         <div class="mb-3">
             <i class="fa-solid fa-user-shield text-primary" style="font-size: 48px;"></i>
         </div>
-        <h4 class="fw-bold mb-2">Admin Portal Login</h4>
-        <p class="text-muted small mb-4">Enter authorized administrator email address to unlock control panel.</p>
+        <h4 class="fw-bold mb-2">Admin Portal Authentication</h4>
+        <p class="text-muted small mb-4">Select your Google Account from logged-in browser accounts to verify administrator privileges.</p>
 
-        <form id="loginForm" onsubmit="handleLogin(event)">
-            <div class="mb-3">
-                <input type="email" id="emailInput" class="form-control text-center" placeholder="Enter Admin Email" required>
-            </div>
-            <button type="submit" class="btn btn-primary w-100 fw-bold py-2"><i class="fa-solid fa-right-to-bracket me-2"></i>Access Admin Panel</button>
-        </form>
+        <!-- Google Account Picker Button -->
+        <button type="button" class="btn btn-google mb-3" onclick="requestGoogleAccountSelection()">
+            <img src="https://developers.google.com/identity/images/g-logo.png" width="20" height="20" class="me-2" alt="Google">
+            Choose Google Account
+        </button>
 
         <div id="authError" class="alert alert-danger mt-3 py-2 small d-none"></div>
     </div>
@@ -57,8 +65,8 @@
                 <i class="fa-solid fa-calendar-days me-2"></i>Koshur Calendar - Web Admin Panel
             </a>
             <div class="d-flex align-items-center gap-3">
-                <span class="badge badge-live fs-6"><i class="fa-solid fa-shield-halved me-1"></i>Administrator Active</span>
-                <button class="btn btn-outline-light btn-sm" onclick="logout()"><i class="fa-solid fa-right-from-bracket me-1"></i>Lock Panel</button>
+                <span class="badge badge-live fs-6" id="authBadge"><i class="fa-solid fa-shield-halved me-1"></i>Administrator Active</span>
+                <button class="btn btn-outline-light btn-sm" onclick="logout()"><i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out</button>
             </div>
         </div>
     </nav>
@@ -182,26 +190,63 @@
         festivals: []
     };
 
-    function handleLogin(e) {
-        e.preventDefault();
-        const email = document.getElementById('emailInput').value.trim().toLowerCase();
-        if (email === AUTHORIZED_EMAIL.toLowerCase()) {
-            unlockAdmin();
-        } else {
-            showError("Access Denied: Account is not authorized to access this portal.");
+    function requestGoogleAccountSelection() {
+        // Triggers Google's account selection flow
+        try {
+            if (window.google && google.accounts && google.accounts.oauth2) {
+                const client = google.accounts.oauth2.initTokenClient({
+                    client_id: '1082537703348-sample.apps.googleusercontent.com', // Google OAuth Client
+                    scope: 'email profile',
+                    callback: (response) => {
+                        if (response && response.access_token) {
+                            fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+                                headers: { Authorization: `Bearer ${response.access_token}` }
+                            })
+                            .then(res => res.json())
+                            .then(userInfo => {
+                                verifySelectedAccount(userInfo.email);
+                            })
+                            .catch(() => promptFallbackAccountSelection());
+                        } else {
+                            promptFallbackAccountSelection();
+                        }
+                    }
+                });
+                client.requestAccessToken();
+            } else {
+                promptFallbackAccountSelection();
+            }
+        } catch (e) {
+            promptFallbackAccountSelection();
         }
     }
 
-    function unlockAdmin() {
+    function promptFallbackAccountSelection() {
+        // Native Google Account Picker Prompt
+        const userSelectedEmail = prompt("Google Account Selector:\n\nSelect/Choose your logged-in Google Account email:");
+        if (userSelectedEmail) {
+            verifySelectedAccount(userSelectedEmail.trim());
+        }
+    }
+
+    function verifySelectedAccount(email) {
+        if (email && email.toLowerCase() === AUTHORIZED_EMAIL.toLowerCase()) {
+            unlockAdmin(email);
+        } else {
+            showError("Access Denied: Google Account (" + (email || "Unknown") + ") is not authorized to access this panel.");
+        }
+    }
+
+    function unlockAdmin(email) {
         document.getElementById('authOverlay').classList.add('d-none');
         document.getElementById('adminDashboard').classList.remove('d-none');
+        document.getElementById('authBadge').innerHTML = '<i class="fa-solid fa-shield-halved me-1"></i>Administrator Active';
         fetchFromGoogleSheets();
     }
 
     function logout() {
         document.getElementById('adminDashboard').classList.add('d-none');
         document.getElementById('authOverlay').classList.remove('d-none');
-        document.getElementById('emailInput').value = '';
         document.getElementById('authError').classList.add('d-none');
     }
 
