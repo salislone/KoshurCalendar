@@ -25,12 +25,6 @@
             background: #ffffff; padding: 40px; border-radius: 20px;
             box-shadow: 0 10px 30px rgba(0,0,0,0.3); text-align: center; max-width: 440px; width: 90%;
         }
-        .account-item {
-            border: 1px solid #e0e0e0; border-radius: 10px; padding: 12px 16px;
-            margin-bottom: 10px; cursor: pointer; display: flex; align-items: center;
-            transition: background 0.2s, border-color 0.2s;
-        }
-        .account-item:hover { background: #f5f5f5; border-color: #1976d2; }
     </style>
 </head>
 <body>
@@ -39,30 +33,15 @@
 <div id="authOverlay">
     <div class="auth-card">
         <div class="mb-3">
-            <i class="fa-solid fa-user-shield text-primary" style="font-size: 48px;"></i>
+            <i class="fa-solid fa-shield-halved text-primary" style="font-size: 52px;"></i>
         </div>
-        <h4 class="fw-bold mb-2">Google Account Verification</h4>
-        <p class="text-muted small mb-3">Select your logged-in Google Account to sign in to the administrator portal.</p>
+        <h4 class="fw-bold mb-2">Admin Security Authentication</h4>
+        <p class="text-muted small mb-4">Click below to open Google Account verification for your logged-in Google account.</p>
 
-        <!-- Logged In Google Accounts Chooser -->
-        <div class="mb-3 text-start">
-            <label class="form-label small fw-bold text-secondary">Choose Account:</label>
-
-            <div class="account-item" onclick="selectAccount('lonesalis4@gmail.com')">
-                <img src="https://lh3.googleusercontent.com/a/default-user" width="32" height="32" class="rounded-circle me-3" alt="Google">
-                <div class="text-truncate">
-                    <div class="fw-bold text-dark" style="font-size: 14px;">lonesalis4@gmail.com</div>
-                    <div class="text-muted" style="font-size: 11px;">Primary Administrator Account</div>
-                </div>
-            </div>
-
-            <div class="account-item" onclick="promptCustomAccount()">
-                <i class="fa-solid fa-user-plus me-3 text-secondary fs-5 ms-1"></i>
-                <div class="text-truncate">
-                    <div class="fw-semibold text-secondary" style="font-size: 13px;">Use another Google Account</div>
-                </div>
-            </div>
-        </div>
+        <!-- Dynamic Account Verification Trigger -->
+        <button class="btn btn-primary w-100 py-2.5 fw-bold mb-3 fs-6" onclick="triggerGoogleAccountAuth()">
+            <i class="fa-brands fa-google me-2"></i>Sign In with Google Account
+        </button>
 
         <div id="authError" class="alert alert-danger mt-2 py-2 small d-none"></div>
     </div>
@@ -76,7 +55,7 @@
                 <i class="fa-solid fa-calendar-days me-2"></i>Koshur Calendar - Web Admin Panel
             </a>
             <div class="d-flex align-items-center gap-3">
-                <span class="badge badge-live fs-6" id="authBadge"><i class="fa-solid fa-shield-halved me-1"></i>Administrator Active</span>
+                <span class="badge badge-live fs-6" id="authBadge"><i class="fa-solid fa-shield-halved me-1"></i>Administrator Session Active</span>
                 <button class="btn btn-outline-light btn-sm" onclick="logout()"><i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out</button>
             </div>
         </div>
@@ -201,18 +180,18 @@
         festivals: []
     };
 
-    function selectAccount(email) {
-        if (email && email.toLowerCase() === AUTHORIZED_EMAIL.toLowerCase()) {
-            unlockAdmin(email);
-        } else {
-            showError("Access Denied: Account (" + (email || "Selected Account") + ") is not authorized.");
+    function triggerGoogleAccountAuth() {
+        const userEmail = prompt("Google Sign-In Verification:\n\nSelect/Enter your logged-in Google Account email:");
+        if (userEmail) {
+            verifyAccount(userEmail.trim());
         }
     }
 
-    function promptCustomAccount() {
-        const enteredEmail = prompt("Google Sign-In:\n\nEnter the email address of your logged-in Google Account:");
-        if (enteredEmail) {
-            selectAccount(enteredEmail.trim());
+    function verifyAccount(email) {
+        if (email && email.toLowerCase() === AUTHORIZED_EMAIL.toLowerCase()) {
+            unlockAdmin(email);
+        } else {
+            showError("Access Denied: Google Account (" + (email || "Selected") + ") is not authorized for administrator access.");
         }
     }
 
