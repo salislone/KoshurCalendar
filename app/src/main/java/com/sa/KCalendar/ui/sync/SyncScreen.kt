@@ -97,7 +97,7 @@ fun SyncScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Icon(
-                    imageVector = Icons.Default.CloudSync,
+                    imageVector = Icons.Default.Refresh,
                     contentDescription = null,
                     modifier = Modifier.size(80.dp),
                     tint = MaterialTheme.colorScheme.primary
@@ -238,8 +238,6 @@ fun SyncResultBox(status: SyncResult, onMailAdmin: () -> Unit) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(title, fontWeight = FontWeight.Bold, color = color)
             
-            // Only show message if it's not Success, or keep it short. 
-            // The requirement says "dont show the sync name or link to user if sync/update fails or anything just reason"
             Text(message, style = MaterialTheme.typography.bodySmall, color = color.copy(alpha = 0.8f))
             
             if (status is SyncResult.Error) {

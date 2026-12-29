@@ -11,6 +11,7 @@ import com.sa.kcalendar.data.model.Festival
 import com.sa.kcalendar.data.model.RemoteConfig
 import com.sa.kcalendar.data.remote.ConfigService
 import com.sa.kcalendar.util.HijriEngine
+import com.sa.kcalendar.util.NotificationHelper
 import com.squareup.moshi.JsonReader
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.CoroutineScope
@@ -40,12 +41,12 @@ class RemoteConfigRepository(
     private val TAG = "RemoteConfigRepo"
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val configKey = stringPreferencesKey("cached_config")
-    private val adapter = moshi.adapter(RemoteConfig::class.java)
+    private val adapter = moshi.adapter(RemoteConfig::class.java).lenient()
 
-    private val baseUrls = listOf(
-        "https://raw.githubusercontent.com/salone1/JKCalendarApp/main/config.json",
-        "https://raw.githubusercontent.com/salone1/jkcalendarapp/main/config.json"
-    )
+    // Primary: Google Sheets Apps Script API / JSON. Secondary Fallback: GitHub Raw JSON
+    private val GOOGLE_SHEETS_URL = "https://script.google.com/macros/s/AKfycbyY362P9qb3K_4C8yPww_JnXE45s3fW785cHrX63elqZKbAR_ztir0fvhblGoRna3-ZxQ/exec"
+    private val CONFIG_URL = "https://raw.githubusercontent.com/salone1/JKCalendarApp/refs/heads/main/config.json"
+    private val FESTIVALS_URL = "https://raw.githubusercontent.com/salone1/JKCalendarApp/refs/heads/main/festivals.json"
 
     private val _remoteConfigFlow = MutableStateFlow<RemoteConfig?>(null)
     val remoteConfig: StateFlow<RemoteConfig?> = _remoteConfigFlow.asStateFlow()
@@ -54,147 +55,150 @@ class RemoteConfigRepository(
     val syncStatus: StateFlow<SyncResult> = _syncStatus.asStateFlow()
 
     init {
-        // Authoritative Initialization
+        // Load persistence
         repositoryScope.launch {
-            context.dataStore.data.map { it[configKey] }.collect { cachedJson ->
-                if (cachedJson != null) {
-                    try {
-                        val config = adapter.fromJson(cachedJson)
-                        if (config != null) {
-                            Log.d(TAG, "Persistence found. Applying logic version: ${config.lastUpdated}")
-                            // Ensure Engine is initialized with cached overrides immediately
-                            HijriEngine.updateConfig(config.islamicOverrides, config.knownMonthLengths)
-                            _remoteConfigFlow.value = config
-                        }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Cache decode failed", e)
+            context.dataStore.data.map { it[configKey] }.firstOrNull()?.let { cachedJson ->
+                try {
+                    val config = adapter.fromJson(cachedJson)
+                    if (config != null) {
+                        applyEngineUpdate(config)
+                        _remoteConfigFlow.value = config
                     }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Cache load failed", e)
                 }
             }
         }
     }
 
     suspend fun syncConfig(): Result<RemoteConfig> {
+        if (!com.sa.kcalendar.util.NetworkUtils.isNetworkAvailable(context)) {
+            _syncStatus.value = SyncResult.Error("No internet connection")
+            return Result.failure(Exception("No network"))
+        }
+
         _syncStatus.value = SyncResult.Syncing
         
         return try {
-            val url = baseUrls.first()
-            val timestampedUrl = "$url?t=${System.currentTimeMillis() / 60000}"
-            val response = configService.getConfig(timestampedUrl)
-            processConfig(response.string())
-        } catch (e: Exception) {
-            Log.w(TAG, "Primary sync failed, trying mirrors: ${e.message}")
-            syncMirrors()
-        }
-    }
-
-    private suspend fun syncMirrors(): Result<RemoteConfig> {
-        var lastError: Exception? = null
-        for (url in baseUrls.drop(1)) {
-            try {
-                val response = configService.getConfig("$url?t=${System.currentTimeMillis() / 60000}")
-                return processConfig(response.string())
+            val timestamp = System.currentTimeMillis()
+            
+            // 1. Fetch Config (Attempt Google Sheets first, fallback to GitHub)
+            val parsedConfig = try {
+                configService.getAppConfig("$GOOGLE_SHEETS_URL?action=getConfig&t=$timestamp")
             } catch (e: Exception) {
-                lastError = e
-            }
-        }
-        val errMsg = lastError?.localizedMessage ?: "Sync failed"
-        _syncStatus.value = SyncResult.Error(errMsg)
-        return Result.failure(lastError ?: Exception(errMsg))
-    }
-
-    private suspend fun processConfig(jsonString: String): Result<RemoteConfig> {
-        try {
-            val reader = JsonReader.of(Buffer().writeUtf8(jsonString))
-            reader.isLenient = true
-            
-            var mergedConfig: RemoteConfig? = null
-            
-            // Handle potentially multiple top-level JSON objects (lenient mode)
-            while (reader.peek() != JsonReader.Token.END_DOCUMENT) {
-                val part = try {
-                    adapter.fromJson(reader)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Partial parse error: ${e.message}")
-                    null
+                Log.w(TAG, "Google Sheets fetch failed, trying GitHub fallback: ${e.message}")
+                try {
+                    configService.getAppConfig("$CONFIG_URL?t=$timestamp")
+                } catch (e2: Exception) {
+                    val response = configService.getRawResponse("$CONFIG_URL?t=$timestamp")
+                    val rawConfig = response.string().trim()
+                    parseLenientConfig(rawConfig) ?: throw e2
                 }
-                
-                if (part != null) {
-                    if (mergedConfig == null) {
-                        mergedConfig = part
-                    } else {
-                        // Merge fields from subsequent JSON objects
-                        mergedConfig = mergedConfig.copy(
-                            lastUpdated = if (part.lastUpdated.isNotEmpty()) part.lastUpdated else mergedConfig.lastUpdated,
-                            adminMessage = part.adminMessage ?: mergedConfig.adminMessage,
-                            greetings = (mergedConfig.greetings + part.greetings).distinctBy { it.title + it.date },
-                            islamicOverrides = (mergedConfig.islamicOverrides + part.islamicOverrides).distinctBy { it.gregorianDate },
-                            knownMonthLengths = mergedConfig.knownMonthLengths + part.knownMonthLengths,
-                            festivals = (mergedConfig.festivals + part.festivals).distinctBy { it.name + it.gregorianDate },
-                            donateUrl = if (part.donateUrl.isNotEmpty() && part.donateUrl != "https://github.com/salone1/jkcalendarapp") part.donateUrl else mergedConfig.donateUrl,
-                            feedbackEmail = if (part.feedbackEmail.isNotEmpty() && part.feedbackEmail != "lonesalis4@gmail.com") part.feedbackEmail else mergedConfig.feedbackEmail,
-                            adminEmail = part.adminEmail ?: mergedConfig.adminEmail,
-                            portfolioUrl = if (part.portfolioUrl.isNotEmpty() && part.portfolioUrl != "https://github.com/salone1") part.portfolioUrl else mergedConfig.portfolioUrl
-                        )
+            }
+            
+            // 2. Fetch Festivals (Optional, won't stop sync if it fails)
+            try {
+                val remoteFestivals = configService.getExtraFestivals("$FESTIVALS_URL?t=$timestamp")
+                if (remoteFestivals.isNotEmpty()) {
+                    festivalDao.deleteAllFestivals()
+                    val combined = (remoteFestivals + parsedConfig.festivals).distinctBy { 
+                        it.name + (it.gregorianDate ?: "") + (it.hijriDate ?: "") + (it.hijriMonth ?: 0) + (it.hijriDay ?: 0)
                     }
-                } else if (reader.peek() != JsonReader.Token.END_DOCUMENT) {
-                    reader.skipValue() // Skip invalid parts to keep moving
+                    festivalDao.insertFestivals(combined.map { it.toEntity() })
                 }
-            }
-
-            val config = mergedConfig ?: throw Exception("JSON parse returned null")
-
-            // Check if version is actually newer
-            val current = _remoteConfigFlow.value
-            if (current != null && current.lastUpdated == config.lastUpdated && config.festivals.isEmpty()) {
-                Log.d(TAG, "Config is already up-to-date")
-                _syncStatus.value = SyncResult.Success("Up-to-date")
-                return Result.success(current)
-            }
-
-            // Validate Hijri overrides before applying
-            try {
-                HijriEngine.updateConfig(config.islamicOverrides, config.knownMonthLengths)
             } catch (e: Exception) {
-                Log.e(TAG, "Invalid Hijri Config in remote: ${e.message}")
+                Log.w(TAG, "Optional festivals sync failed: ${e.message}")
             }
 
-            if (config.festivals.isNotEmpty()) {
-                festivalDao.deleteAllFestivals()
-                festivalDao.insertFestivals(config.festivals.map { it.toEntity() })
+            // 3. Apply Engine Logic
+            applyEngineUpdate(parsedConfig)
+
+            // 4. Trigger Live Broadcast Notification if present
+            parsedConfig.broadcastNotification?.let { broadcast ->
+                NotificationHelper.handleBroadcastNotification(context, broadcast)
             }
 
-            val updatedConfig = config.copy(
+            // 5. Update Persistence
+            val finalizedConfig = parsedConfig.copy(
                 lastUpdated = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
             )
+            val jsonToCache = adapter.toJson(finalizedConfig)
+            context.dataStore.edit { it[configKey] = jsonToCache }
             
-            val json = adapter.toJson(updatedConfig)
-            context.dataStore.edit { preferences ->
-                preferences[configKey] = json
-            }
+            _remoteConfigFlow.value = finalizedConfig
+            _syncStatus.value = SyncResult.Success("Update complete!")
+            Result.success(finalizedConfig)
             
-            _remoteConfigFlow.value = updatedConfig
-            _syncStatus.value = SyncResult.Success("Sync Successful!")
-            return Result.success(updatedConfig)
         } catch (e: Exception) {
-            Log.e(TAG, "Processing failed", e)
-            _syncStatus.value = SyncResult.Error("Processing Error: ${e.message}")
-            return Result.failure(e)
+            Log.e(TAG, "Sync process failed", e)
+            val errorMsg = when {
+                e is java.net.UnknownHostException -> "Server not reachable"
+                e is java.net.SocketTimeoutException -> "Connection timed out"
+                e is retrofit2.HttpException -> "Server error: ${e.code()}"
+                e is com.squareup.moshi.JsonDataException -> "Data format error"
+                else -> e.localizedMessage ?: "Sync failed"
+            }
+            _syncStatus.value = SyncResult.Error(errorMsg)
+            Result.failure(e)
         }
     }
 
-    fun clearSyncStatus() {
-        _syncStatus.value = SyncResult.Idle
+    private fun parseLenientConfig(jsonString: String): RemoteConfig? {
+        if (jsonString.isEmpty()) return null
+        
+        val reader = JsonReader.of(Buffer().writeUtf8(jsonString))
+        reader.isLenient = true
+        
+        var merged = RemoteConfig()
+        var found = false
+        
+        try {
+            while (reader.peek() != JsonReader.Token.END_DOCUMENT) {
+                val part = try { adapter.fromJson(reader) } catch (e: Exception) { null }
+                if (part != null) {
+                    found = true
+                    merged = mergeConfigs(merged, part)
+                } else if (reader.peek() != JsonReader.Token.END_DOCUMENT) {
+                    reader.skipValue()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Streaming parse error", e)
+        }
+        
+        return if (found) merged else null
     }
 
+    private fun mergeConfigs(base: RemoteConfig, update: RemoteConfig): RemoteConfig {
+        return base.copy(
+            lastUpdated = if (update.lastUpdated.isNotEmpty()) update.lastUpdated else base.lastUpdated,
+            adminMessage = update.adminMessage ?: base.adminMessage,
+            broadcastNotification = update.broadcastNotification ?: base.broadcastNotification,
+            greetings = if (update.greetings.isNotEmpty()) (base.greetings + update.greetings).distinctBy { it.title + it.date } else base.greetings,
+            islamicOverrides = if (update.islamicOverrides.isNotEmpty()) (base.islamicOverrides + update.islamicOverrides).distinctBy { it.gregorianDate } else base.islamicOverrides,
+            knownMonthLengths = base.knownMonthLengths + update.knownMonthLengths,
+            festivals = if (update.festivals.isNotEmpty()) (base.festivals + update.festivals).distinctBy { it.name + it.gregorianDate } else base.festivals,
+            donateUrl = if (update.donateUrl.isNotEmpty() && !update.donateUrl.contains("github.com/salone1")) update.donateUrl else base.donateUrl,
+            portfolioUrl = if (update.portfolioUrl.isNotEmpty() && !update.portfolioUrl.contains("github.com/salone1")) update.portfolioUrl else base.portfolioUrl,
+            feedbackEmail = if (update.feedbackEmail.isNotEmpty()) update.feedbackEmail else base.feedbackEmail,
+            adminEmail = update.adminEmail ?: base.adminEmail
+        )
+    }
+
+    private fun applyEngineUpdate(config: RemoteConfig) {
+        try {
+            HijriEngine.updateConfig(config.islamicOverrides, config.knownMonthLengths)
+        } catch (e: Exception) {
+            Log.e(TAG, "Engine logical update failed (skipping logic update)", e)
+        }
+    }
+
+    fun clearSyncStatus() { _syncStatus.value = SyncResult.Idle }
+
     private fun Festival.toEntity() = FestivalEntity(
-        id = id,
-        name = name,
-        gregorianDate = gregorianDate,
-        hijriMonth = hijriMonth,
-        hijriDay = hijriDay,
-        description = description,
-        festivalType = festivalType
+        id = id, name = name, gregorianDate = gregorianDate, 
+        hijriDate = hijriDate, hijriMonth = hijriMonth, 
+        hijriDay = hijriDay, description = description, festivalType = festivalType
     )
 
     suspend fun getCachedConfig(): RemoteConfig? = _remoteConfigFlow.value

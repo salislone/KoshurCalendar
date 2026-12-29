@@ -1,3 +1,6 @@
+# Prevent any stripping of our own code to avoid runtime class/method missing errors
+-keep class com.sa.kcalendar.** { *; }
+
 # Room
 -keepclassmembers class * extends androidx.room.RoomDatabase {
     public <init>(...);
@@ -27,26 +30,28 @@
     @retrofit2.http.** <methods>;
 }
 
+# OkHttp
+-keep class okhttp3.** { *; }
+-dontwarn okhttp3.**
+-keep interface okhttp3.** { *; }
+
 # WorkManager
 -keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
-# Your Models (to prevent minification from breaking JSON parsing)
--keep class com.sa.kcalendar.data.model.** { *; }
--keep class com.sa.kcalendar.data.local.entity.** { *; }
+# DataStore
+-keep class androidx.datastore.** { *; }
 
-# Keep Lifecycle and ViewModel
+# Lifecycle and ViewModel
 -keep class * extends androidx.lifecycle.ViewModel {
     public <init>(...);
 }
 
-# Keep Coroutines
--keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
--keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
--keepnames class kotlinx.coroutines.android.AndroidExceptionPreHandler {}
--keepnames class kotlinx.coroutines.android.AndroidDispatcherFactory {}
+# Coroutines
+-keep class kotlinx.coroutines.** { *; }
 
 # Kotlin Serialization / Reflect
 -keep class kotlin.reflect.jvm.internal.** { *; }
 -keep class kotlin.Metadata { *; }
+-keep class kotlin.coroutines.Continuation

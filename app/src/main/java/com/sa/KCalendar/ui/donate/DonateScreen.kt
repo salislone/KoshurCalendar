@@ -2,6 +2,7 @@ package com.sa.kcalendar.ui.donate
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -31,6 +32,7 @@ import com.sa.kcalendar.data.model.RemoteConfig
 import com.sa.kcalendar.ui.components.AboutDialog
 import com.sa.kcalendar.ui.components.AppDrawer
 import com.sa.kcalendar.ui.components.PortfolioFooter
+import com.sa.kcalendar.util.NetworkUtils
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -149,11 +151,15 @@ fun DonateScreen(
 
                 Button(
                     onClick = { 
-                        try {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(upiUrl))
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            android.widget.Toast.makeText(context, "No UPI app found", android.widget.Toast.LENGTH_SHORT).show()
+                        if (NetworkUtils.isNetworkAvailable(context)) {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(upiUrl))
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "No UPI app found", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            Toast.makeText(context, "Please connect to the internet to donate.", Toast.LENGTH_SHORT).show()
                         }
                     },
                     modifier = Modifier
@@ -163,7 +169,7 @@ fun DonateScreen(
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Icon(Icons.Default.Payment, contentDescription = null)
+                    Icon(Icons.Default.Send, contentDescription = null)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text("Donate via UPI App", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }

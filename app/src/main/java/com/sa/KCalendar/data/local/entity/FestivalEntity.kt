@@ -8,7 +8,8 @@ import com.sa.kcalendar.data.model.FestivalType
 data class FestivalEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val name: String,
-    val gregorianDate: String? = null, // ISO-8601 format YYYY-MM-DD
+    val gregorianDate: String? = null,
+    val hijriDate: String? = null,
     val hijriMonth: Int? = null,
     val hijriDay: Int? = null,
     val description: String,

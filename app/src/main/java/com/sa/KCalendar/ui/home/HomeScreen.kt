@@ -82,7 +82,7 @@ fun HomeScreen(
                         scope.launch { drawerState.close() }
                         onNavigateToCalendar()
                     },
-                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
                 NavigationDrawerItem(
@@ -92,7 +92,7 @@ fun HomeScreen(
                         scope.launch { drawerState.close() }
                         onNavigateToFestivals()
                     },
-                    icon = { Icon(Icons.Default.Event, contentDescription = null) },
+                    icon = { Icon(Icons.Default.DateRange, contentDescription = null) },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
                 NavigationDrawerItem(
@@ -102,7 +102,7 @@ fun HomeScreen(
                         scope.launch { drawerState.close() }
                         viewModel.syncNow()
                     },
-                    icon = { Icon(Icons.Default.Sync, contentDescription = null) },
+                    icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
                 
@@ -145,13 +145,13 @@ fun HomeScreen(
                         scope.launch { drawerState.close() }
                         onNavigateToDonate()
                     },
-                    icon = { Icon(Icons.Default.VolunteerActivism, contentDescription = null) },
+                    icon = { Icon(Icons.Default.Favorite, contentDescription = null) },
                     modifier = Modifier.padding(horizontal = 12.dp)
                 )
                 
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    "Developed by SA softs",
+                    "Developed by SANA Softs",
                     modifier = Modifier.padding(16.dp).fillMaxWidth(),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall,
@@ -171,7 +171,7 @@ fun HomeScreen(
                     },
                     actions = {
                         IconButton(onClick = onNavigateToCalendar) {
-                            Icon(Icons.Default.CalendarMonth, contentDescription = "Calendar")
+                            Icon(Icons.Default.DateRange, contentDescription = "Calendar")
                         }
                     },
                     colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -227,7 +227,7 @@ fun HomeScreen(
                                 modifier = Modifier.padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.Campaign, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Text(
                                     text = msg.message,
@@ -306,7 +306,7 @@ fun HomeScreen(
                     "Koshur Calendar is a culturally immersive application designed for the Kashmiri community. " +
                     "It features a triple calendar system with authoritative server overrides. " +
                     "Designed and developed for accuracy in Hijri sightings and Saptarishi eras.\n\n" +
-                    "Developed by SA softs."
+                    "Developed by SANA Softs."
                 )
             },
             shape = RoundedCornerShape(24.dp)
@@ -318,8 +318,8 @@ fun HomeScreen(
 fun SyncStatusCard(status: SyncResult, onDismiss: () -> Unit) {
     val (bgColor, tintColor, title, info, icon) = when (status) {
         is SyncResult.Success -> listOf(Color(0xFFE8F5E9), Color(0xFF2E7D32), "Override Successful", status.info, Icons.Default.CheckCircle)
-        is SyncResult.Error -> listOf(Color(0xFFFFEBEE), Color(0xFFC62828), "Sync Failed", status.message, Icons.Default.Error)
-        is SyncResult.Syncing -> listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.primary, "Syncing...", "Establishing authoritative connection...", Icons.Default.Sync)
+        is SyncResult.Error -> listOf(Color(0xFFFFEBEE), Color(0xFFC62828), "Sync Failed", status.message, Icons.Default.Warning)
+        is SyncResult.Syncing -> listOf(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.primary, "Syncing...", "Establishing authoritative connection...", Icons.Default.Refresh)
         else -> return
     }
 
@@ -440,7 +440,7 @@ fun ProverbCard(proverb: Proverb?, isLoading: Boolean) {
             modifier = Modifier.padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(Icons.Default.FormatQuote, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+            Icon(Icons.Default.Menu, contentDescription = null, modifier = Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
             Text(
                 text = "Koshur Parman",
                 style = MaterialTheme.typography.titleLarge,

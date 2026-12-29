@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Global fallback -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Authoritative Overrides for SANA Softs Infrastructure -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">sanasofts.salone.workers.dev</domain>
+        <domain includeSubdomains="true">raw.githubusercontent.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <!-- Allow user certificates for debugging/special devices -->
+            <certificates src="user" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

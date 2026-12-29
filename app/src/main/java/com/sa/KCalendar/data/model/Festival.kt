@@ -5,12 +5,13 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class Festival(
     val id: Int = 0,
-    val name: String,
-    val gregorianDate: String? = null, // ISO-8601 format YYYY-MM-DD
+    val name: String = "",
+    val gregorianDate: String? = null, // Supports YYYY-MM-DD (absolute) or MM-DD (repeating)
+    val hijriDate: String? = null,     // Supports YYYY-MM-DD Hijri
     val hijriMonth: Int? = null,
     val hijriDay: Int? = null,
-    val description: String,
-    val festivalType: FestivalType
+    val description: String = "",
+    val festivalType: FestivalType = FestivalType.LOCAL
 )
 
 enum class FestivalType {

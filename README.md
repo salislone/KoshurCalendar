@@ -1,64 +1,55 @@
-# Koshur Calendar 2026 (J&K Dual Calendar)
+# Koshur Calendar 2026-2027 (J&K Dual Calendar)
 
-**Koshur Calendar** is a flagship Android application developed by **SA softs**, specifically tailored for the Jammu & Kashmir community. It provides a highly accurate, dual-view calendar integrating Gregorian, Hijri, and the traditional Kashmiri Saptarishi calendar systems.
+**Koshur Calendar** is a high-performance Android application developed by **SANA Softs**, specifically tailored for the Jammu & Kashmir community. It provides a highly accurate, triple-view calendar integrating Gregorian, Hijri, and the traditional Kashmiri Saptarishi calendar systems.
 
 ## 🌟 Key Features
 
 ### 📅 Advanced Multi-Calendar Grid
-- **Main Interface**: Opens directly to the interactive calendar for instant access.
-- **Triple Date Display**: Each calendar cell displays the Gregorian date (Large), Hijri date (H:), and Kashmiri date (K:) for maximum utility.
-- **Dynamic Headers**: Features seasonal Kashmiri photography that changes automatically according to the current month.
-- **Swipe Navigation**: Fluid touch gestures for navigating between months.
+- **Instant Swipe Navigation**: Navigating between months is instantaneous thanks to a background pre-calculation and caching engine.
+- **Triple Date Display**: Each calendar cell displays the Gregorian date (Large), Hijri date (H), and Kashmiri date (K) for maximum utility.
+- **Dynamic Headers**: Features seasonal Kashmiri landscapes that change automatically.
+- **Compact UI**: Optimized cell heights (56dp) and headers (140dp) ensure all important information fits on one screen.
 
 ### 🏮 Official J&K Holidays
-- **Hardcoded Database**: Full integration of J&K Government holidays for 2026 (Annexure A & B).
-- **Intelligent Tracking**: Fixed dates (Republic Day, etc.) and lunar-based dates (Eid, Shab-i-Miraj) are all automatically computed.
-- **Visual Indicators**: Public holidays are marked in **Bright Red**, while Restricted holidays are in **Lite Red**.
-- **Interactive Info**: Tapping a holiday date provides detailed information about its cultural and administrative significance.
+- **Hardcoded Database**: Full integration of J&K Government holidays (Annexure A, B, C, and D).
+- **Intelligent Tracking**: Lunar-based dates (Eid, Shab-i-Miraj) are computed with high precision.
+- **Visual Indicators**: Public holidays are marked in **Bright Red**, with details available on tap.
 
 ### 🌙 High-Precision Hijri Engine
-- **Correction-First**: Ramadan 1447 is fixed to 30 days, and Shawwal starts on March 21, 2026, as per regional requirements.
-- **Remote Overrides**: Live updates for moon sightings via GitHub ensure the calendar is always accurate without needing an app update.
-- **Landing URL**: Fetches live config from `https://raw.githubusercontent.com/salone1/JKCalendarApp/refs/heads/main/config.json`.
+- **O(1) Math Logic**: All Hijri and Kashmiri dates are calculated using direct mathematical formulas, ensuring no lag even when jumping years.
+- **Regional Correction**: Includes region-specific overrides for Hijri months like Ramadan and Shawwal.
+- **Live Sync**: Moon sighting updates are fetched automatically from a remote GitHub configuration.
 
-### 🖋️ Heritage & Language
-- **Daily Koshur Parman**: A daily featured Kashmiri proverb on the home screen with translation and transliteration.
-- **Branding**: Proudly developed by **SA softs**, appearing across all app interfaces.
-
-### 🔄 Modern Sync & Offline Support
-- **Success Feedback**: Visual confirmation ("Sync Successful!") after manual updates.
-- **Offline Reliability**: 100% functional without internet (holidays, engine, proverbs).
-- **Data Persistence**: Uses Room and Jetpack DataStore for high-performance caching.
+### 🔄 Modern Architecture
+- **Tech Stack**: Kotlin 2.1, Jetpack Compose (Material 3), Room, and Coroutines.
+- **Crash-Proof Design**: Robust error handling prevents the app from exiting during complex date transitions or resource failures.
+- **Memory Efficient**: Optimized image pipeline using RGB_565 configuration to support a wide range of physical devices.
 
 ---
 
 ## 🛠️ Tech Stack
-- **Language**: Kotlin 2.1.10
+- **Framework**: Jetpack Compose (Modern Declarative UI)
 - **Min Android**: API 28 (Android 9.0 Pie)
-- **UI**: Jetpack Compose (Material 3)
-- **Architecture**: Clean MVVM + Repository
-- **Database**: Room Persistence Library
-- **Networking**: Retrofit + Moshi
+- **Architecture**: MVVM + Repository Pattern
+- **Performance**: month-level caching for O(1) navigation speed.
 
 ---
 
-## 🚀 Deployment Instructions
-
-### Assets Preparation
-1. **App Icon**: Ensure `ic_launcher_foreground.xml` contains the Chinar leaf path provided.
-2. **Donation QR**: Place `qr_code.png` in `app/src/main/res/drawable/`.
-3. **Monthly Photos**: Add `month_1.jpg` through `month_12.jpg` in the same `drawable` folder.
+## 🚀 Deployment & Installation
 
 ### Build Steps
 1. Sync Gradle files in Android Studio.
-2. Ensure Compile SDK is 36 and Min SDK is 28.
-3. Deploy to a physical device or emulator running Android 9.0+.
+2. Build the **Release APK** via `Build > Build Bundle(s) / APK(s) > Build APK(s)`.
+3. Locate the APK at `app/build/outputs/apk/release/app-release.apk`.
+
+### Requirements
+- Android 9.0 or higher.
+- 50MB free storage.
 
 ---
 
 ## 🤝 Community & Support
-- **Developer**: SA softs
-- **Donations**: Supports direct UPI payments via the integrated link.
-- **Link**: `upi://pay?pa=salisaminlone@upi&pn=Salis%20Amin%20Lone...`
+- **Developer**: SANA Softs
+- **Contact**: Through the integrated "Report Issue" section in the app.
 
 *Empowering the Kashmiri community through technology.*

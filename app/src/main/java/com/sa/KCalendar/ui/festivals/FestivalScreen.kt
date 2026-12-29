@@ -197,8 +197,8 @@ fun FestivalFilterChip(selected: Boolean, onClick: () -> Unit, label: String) {
 @Composable
 fun FestivalItem(festival: Festival) {
     val typeColor = when (festival.festivalType) {
-        FestivalType.ANNEXURE_A -> Color(0xFFB71C1C) // Deep Red
-        FestivalType.ANNEXURE_B, FestivalType.ANNEXURE_C, FestivalType.ANNEXURE_D -> Color.Red // Bright Red
+        FestivalType.ANNEXURE_A -> Color.Red // Bright Red
+        FestivalType.ANNEXURE_B, FestivalType.ANNEXURE_C, FestivalType.ANNEXURE_D -> Color(0xFFB71C1C) // Low Intensity Red
         FestivalType.LOCAL -> MaterialTheme.colorScheme.secondary
     }
 
@@ -245,7 +245,7 @@ fun FestivalItem(festival: Festival) {
             Spacer(modifier = Modifier.height(8.dp))
             
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.CalendarToday, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                Icon(Icons.Default.DateRange, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = festival.gregorianDate ?: "Movable",
@@ -256,7 +256,7 @@ fun FestivalItem(festival: Festival) {
             
             if (festival.hijriMonth != null && festival.hijriDay != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                    Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.secondary)
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.secondary)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Hijri: ${festival.hijriDay} ${HijriEngine.getMonthName(festival.hijriMonth)}",

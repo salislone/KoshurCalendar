@@ -1,6 +1,7 @@
 package com.sa.kcalendar.ui.home
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -63,8 +64,23 @@ class HomeViewModel(
                 if (config != null) {
                     updateDateInfo(_uiState.value.gregorianDate)
                     checkGreetings(config)
+                    checkAdminMessage(config)
                 }
             }
+        }
+    }
+
+    private fun checkAdminMessage(config: RemoteConfig) {
+        val msg = config.adminMessage ?: return
+        try {
+            val today = LocalDate.now()
+            val start = LocalDate.parse(msg.startDate)
+            val end = LocalDate.parse(msg.endDate)
+            if (today < start || today > end) {
+                _uiState.update { it.copy(remoteConfig = config.copy(adminMessage = null)) }
+            }
+        } catch (e: Exception) {
+            // Keep message visible if parsing fails
         }
     }
 

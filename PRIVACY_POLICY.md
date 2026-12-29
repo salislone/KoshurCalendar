@@ -2,7 +2,7 @@
 
 **Effective Date: April 24, 2026**
 
-SA softs ("we," "us," or "our") operates the Koshur Calendar mobile application. We are committed to protecting the privacy of our users.
+SANA Softs ("we," "us," or "our") operates the Koshur Calendar mobile application. We are committed to protecting the privacy of our users.
 
 ### 1. Data Collection and Usage
 Koshur Calendar is designed with user privacy as a priority. 

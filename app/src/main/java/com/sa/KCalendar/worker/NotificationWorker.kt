@@ -21,24 +21,41 @@ class NotificationWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val repository = (applicationContext as KoshurCalendarApp).repository
+        val app = applicationContext as KoshurCalendarApp
+        val repository = app.repository
+        val remoteConfigRepository = app.remoteConfigRepository
         
         return try {
+            // Background Remote Config & Live Push Broadcast Sync
+            remoteConfigRepository.syncConfig()
+
             val festivals = repository.getAllFestivals().first()
             val today = LocalDate.now()
             
             festivals.forEach { festival ->
-                // Guard against null gregorianDate
                 festival.gregorianDate?.let { dateStr ->
                     try {
-                        val festivalDate = LocalDate.parse(dateStr)
+                        val festivalDate = if (dateStr.length == 5) {
+                            LocalDate.parse("${today.year}-$dateStr")
+                        } else {
+                            LocalDate.parse(dateStr)
+                        }
+                        
                         val daysUntil = ChronoUnit.DAYS.between(today, festivalDate)
                         
                         if (daysUntil in 0..2) {
-                            showNotification(festival)
+                            showNotification(festival, festivalDate)
                         }
                     } catch (e: Exception) {
-                        // Log or handle parsing error
+                        if (dateStr.length == 5 && dateStr.startsWith("01")) {
+                             try {
+                                val nextYearDate = LocalDate.parse("${today.year + 1}-$dateStr")
+                                val daysUntil = ChronoUnit.DAYS.between(today, nextYearDate)
+                                if (daysUntil in 0..2) {
+                                    showNotification(festival, nextYearDate)
+                                }
+                             } catch (e2: Exception) { }
+                        }
                     }
                 }
             }
@@ -55,7 +72,7 @@ class NotificationWorker(
         }
     }
 
-    private fun showNotification(festival: Festival) {
+    private fun showNotification(festival: Festival, date: LocalDate) {
         val notificationManager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channelId = "festival_notifications"
 
@@ -70,7 +87,7 @@ class NotificationWorker(
 
         val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setContentTitle("Upcoming Festival: ${festival.name}")
-            .setContentText("Celebrated on ${festival.gregorianDate}. ${festival.description}")
+            .setContentText("Celebrated on ${date.format(DateTimeFormatter.ofPattern("dd MMM yyyy"))}. ${festival.description}")
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
@@ -101,7 +118,6 @@ class NotificationWorker(
             .setAutoCancel(true)
             .build()
 
-        // Use a fixed ID for sync notifications to avoid duplicates
         notificationManager.notify(999, notification)
     }
 }

@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Koshur Calendar - Web Admin Panel</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { background-color: #f4f6f9; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .navbar { background: linear-gradient(135deg, #1976d2, #0d47a1); }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 24px; }
+        .card-header { background-color: #ffffff; border-bottom: 1px solid #eef2f5; border-radius: 12px 12px 0 0 !important; font-weight: 700; }
+        .btn-primary { background: #1976d2; border: none; }
+        .btn-primary:hover { background: #1565c0; }
+        .badge-live { background-color: #2e7d32; }
+
+        /* Auth Overlay */
+        #authOverlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(13, 71, 161, 0.96);
+            z-index: 9999; display: flex; justify-content: center; align-items: center;
+        }
+        .auth-card {
+            background: #ffffff; padding: 40px; border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3); text-align: center; max-width: 400px; width: 90%;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Authentication Lock Screen -->
+<div id="authOverlay">
+    <div class="auth-card">
+        <div class="mb-3">
+            <i class="fa-solid fa-user-shield text-primary" style="font-size: 48px;"></i>
+        </div>
+        <h4 class="fw-bold mb-2">Admin Portal Login</h4>
+        <p class="text-muted small mb-4">Enter authorized administrator email address to unlock control panel.</p>
+
+        <form id="loginForm" onsubmit="handleLogin(event)">
+            <div class="mb-3">
+                <input type="email" id="emailInput" class="form-control text-center" placeholder="Enter Admin Email" required>
+            </div>
+            <button type="submit" class="btn btn-primary w-100 fw-bold py-2"><i class="fa-solid fa-right-to-bracket me-2"></i>Access Admin Panel</button>
+        </form>
+
+        <div id="authError" class="alert alert-danger mt-3 py-2 small d-none"></div>
+    </div>
+</div>
+
+<!-- Main Admin Dashboard (Hidden until Authorized) -->
+<div id="adminDashboard" class="d-none">
+    <nav class="navbar navbar-dark mb-4">
+        <div class="container">
+            <a class="navbar-brand fw-bold" href="#">
+                <i class="fa-solid fa-calendar-days me-2"></i>Koshur Calendar - Web Admin Panel
+            </a>
+            <div class="d-flex align-items-center gap-3">
+                <span class="badge badge-live fs-6"><i class="fa-solid fa-shield-halved me-1"></i>Administrator Active</span>
+                <button class="btn btn-outline-light btn-sm" onclick="logout()"><i class="fa-solid fa-right-from-bracket me-1"></i>Lock Panel</button>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container">
+
+        <!-- Broadcast Live Push Notification -->
+        <div class="card">
+            <div class="card-header text-primary">
+                <i class="fa-solid fa-paper-plane me-2"></i>1. Broadcast Instant Live Push Notification
+            </div>
+            <div class="card-body">
+                <form id="notifForm">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Notification Title</label>
+                        <input type="text" id="notifTitle" class="form-control" placeholder="e.g. Moon Sighted! Ramadan Begins Tomorrow" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">Message Body</label>
+                        <textarea id="notifBody" class="form-control" rows="2" placeholder="Enter message details for all app users..." required></textarea>
+                    </div>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-broadcast-tower me-2"></i>Broadcast to All App Users</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Islamic Moon Sighting & Overrides -->
+        <div class="card">
+            <div class="card-header text-success">
+                <i class="fa-solid fa-moon me-2"></i>2. Islamic Moon Sighting Overrides
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Gregorian Date</label>
+                        <input type="date" id="gregDate" class="form-control">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Hijri Year</label>
+                        <input type="number" id="hijriYear" class="form-control" value="1448">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Hijri Month (1-12)</label>
+                        <input type="number" id="hijriMonth" class="form-control" placeholder="1 = Muharram, 9 = Ramadan">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label fw-semibold">Hijri Day</label>
+                        <input type="number" id="hijriDay" class="form-control" value="1">
+                    </div>
+                </div>
+                <button class="btn btn-success mt-3" onclick="addOverride()"><i class="fa-solid fa-plus me-2"></i>Add Moon Sighting Override</button>
+            </div>
+        </div>
+
+        <!-- Banner Announcement Message -->
+        <div class="card">
+            <div class="card-header text-warning">
+                <i class="fa-solid fa-bullhorn me-2"></i>3. App Top Banner Announcement
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Banner Message</label>
+                    <input type="text" id="adminMsgText" class="form-control" placeholder="e.g. Eid Mubarak to all Kashmiri community members!">
+                </div>
+                <button class="btn btn-warning text-dark fw-bold" onclick="setBannerMessage()"><i class="fa-solid fa-bullhorn me-2"></i>Update Banner Message</button>
+            </div>
+        </div>
+
+        <!-- Google Sheets Sync & Raw JSON Export -->
+        <div class="card">
+            <div class="card-header text-dark d-flex justify-content-between align-items-center">
+                <span><i class="fa-solid fa-code me-2"></i>4. Google Sheets Live Sync & Raw JSON Config</span>
+                <span class="badge bg-secondary" id="lastUpdatedBadge">Last Updated: Just now</span>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small">
+                    This area shows the exact JSON configuration stored in your <strong>Google Sheet (Cell A1)</strong>.
+                    You can edit it directly here or use the forms above, then click <strong>"Push Live Update to Google Sheets"</strong>.
+                </p>
+
+                <textarea id="rawJson" class="form-control font-monospace mb-3" rows="10" placeholder="Live JSON data will appear here..."></textarea>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button class="btn btn-success fw-bold" onclick="saveToGoogleSheets()">
+                        <i class="fa-solid fa-cloud-arrow-up me-2"></i>Push Live Update to Google Sheets
+                    </button>
+                    <button class="btn btn-primary" onclick="fetchFromGoogleSheets()">
+                        <i class="fa-solid fa-cloud-arrow-down me-2"></i>Fetch Current Google Sheets Data
+                    </button>
+                    <button class="btn btn-outline-secondary" onclick="copyJson()">
+                        <i class="fa-solid fa-copy me-2"></i>Copy JSON to Clipboard
+                    </button>
+                    <button class="btn btn-outline-dark" onclick="formatJson()">
+                        <i class="fa-solid fa-align-left me-2"></i>Format JSON
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const AUTHORIZED_EMAIL = "lonesalis4@gmail.com";
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyY362P9qb3K_4C8yPww_JnXE45s3fW785cHrX63elqZKbAR_ztir0fvhblGoRna3-ZxQ/exec";
+
+    let currentConfig = {
+        lastUpdated: new Date().toISOString(),
+        broadcastNotification: {
+            id: "notif_welcome",
+            title: "Welcome to Koshur Calendar 2026-2027",
+            body: "Live sync is active. Updates will appear here instantly.",
+            timestamp: new Date().toISOString(),
+            isLive: true
+        },
+        adminMessage: {
+            message: "Koshur Calendar 2026-2027 Live Engine active.",
+            startDate: "2026-01-01",
+            endDate: "2027-12-31"
+        },
+        islamicOverrides: [],
+        festivals: []
+    };
+
+    function handleLogin(e) {
+        e.preventDefault();
+        const email = document.getElementById('emailInput').value.trim().toLowerCase();
+        if (email === AUTHORIZED_EMAIL.toLowerCase()) {
+            unlockAdmin();
+        } else {
+            showError("Access Denied: Account is not authorized to access this portal.");
+        }
+    }
+
+    function unlockAdmin() {
+        document.getElementById('authOverlay').classList.add('d-none');
+        document.getElementById('adminDashboard').classList.remove('d-none');
+        fetchFromGoogleSheets();
+    }
+
+    function logout() {
+        document.getElementById('adminDashboard').classList.add('d-none');
+        document.getElementById('authOverlay').classList.remove('d-none');
+        document.getElementById('emailInput').value = '';
+        document.getElementById('authError').classList.add('d-none');
+    }
+
+    function showError(msg) {
+        const errDiv = document.getElementById('authError');
+        errDiv.innerText = msg;
+        errDiv.classList.remove('d-none');
+    }
+
+    document.getElementById('notifForm').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const title = document.getElementById('notifTitle').value;
+        const body = document.getElementById('notifBody').value;
+
+        currentConfig.broadcastNotification = {
+            id: "notif_" + Date.now(),
+            title: title,
+            body: body,
+            timestamp: new Date().toISOString(),
+            isLive: true
+        };
+
+        generateConfig();
+        saveToGoogleSheets();
+    });
+
+    function addOverride() {
+        const gregDate = document.getElementById('gregDate').value;
+        const hYear = parseInt(document.getElementById('hijriYear').value) || 1448;
+        const hMonth = parseInt(document.getElementById('hijriMonth').value);
+        const hDay = parseInt(document.getElementById('hijriDay').value) || 1;
+
+        if(!gregDate || !hMonth) {
+            alert("Please select a valid Gregorian Date and Hijri Month (1-12).");
+            return;
+        }
+
+        if (!currentConfig.islamicOverrides) currentConfig.islamicOverrides = [];
+
+        currentConfig.islamicOverrides.push({
+            gregorianDate: gregDate,
+            hijriYear: hYear,
+            hijriMonth: hMonth,
+            hijriDay: hDay
+        });
+
+        generateConfig();
+        saveToGoogleSheets();
+        alert("Moon Sighting Override Added & Pushed to Google Sheets!");
+    }
+
+    function setBannerMessage() {
+        const msg = document.getElementById('adminMsgText').value;
+        if (!msg) {
+            alert("Please enter a message.");
+            return;
+        }
+
+        currentConfig.adminMessage = {
+            message: msg,
+            startDate: new Date().toISOString().substring(0, 10),
+            endDate: "2027-12-31"
+        };
+
+        generateConfig();
+        saveToGoogleSheets();
+    }
+
+    function saveToGoogleSheets() {
+        try {
+            const textContent = document.getElementById('rawJson').value;
+            if (textContent) {
+                currentConfig = JSON.parse(textContent);
+            }
+        } catch(e) {
+            alert("Invalid JSON syntax in text box: " + e);
+            return;
+        }
+
+        currentConfig.lastUpdated = new Date().toISOString();
+        generateConfig();
+
+        fetch(SCRIPT_URL, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(currentConfig)
+        }).then(() => {
+            alert("✅ SUCCESS!\n\nYour update has been pushed directly to Google Sheets! All mobile app users will receive this update on their next sync.");
+        }).catch(err => {
+            alert("❌ Error sending to Google Sheets: " + err);
+        });
+    }
+
+    function fetchFromGoogleSheets() {
+        fetch(SCRIPT_URL + "?action=getConfig&t=" + Date.now())
+            .then(res => res.json())
+            .then(data => {
+                if (data && typeof data === 'object') {
+                    currentConfig = data;
+                    generateConfig();
+                }
+            })
+            .catch(err => { });
+    }
+
+    function generateConfig() {
+        currentConfig.lastUpdated = new Date().toISOString();
+        document.getElementById('rawJson').value = JSON.stringify(currentConfig, null, 2);
+        document.getElementById('lastUpdatedBadge').innerText = "Last Updated: " + new Date().toLocaleTimeString();
+    }
+
+    function formatJson() {
+        try {
+            const parsed = JSON.parse(document.getElementById('rawJson').value);
+            document.getElementById('rawJson').value = JSON.stringify(parsed, null, 2);
+        } catch(e) {
+            alert("Invalid JSON format.");
+        }
+    }
+
+    function copyJson() {
+        const copyText = document.getElementById("rawJson");
+        copyText.select();
+        document.execCommand("copy");
+        alert("Copied config JSON to clipboard!");
+    }
+</script>
+</body>
+</html>

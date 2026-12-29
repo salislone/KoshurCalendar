@@ -1,6 +1,7 @@
 package com.sa.kcalendar
 
 import android.app.Application
+import android.util.Log
 import androidx.room.Room
 import androidx.work.*
 import com.sa.kcalendar.data.local.KCalendarDatabase
@@ -25,23 +26,22 @@ import java.util.concurrent.TimeUnit
 
 class KoshurCalendarApp : Application() {
 
+    private val TAG = "KoshurApp"
     private val applicationScope = CoroutineScope(SupervisorJob())
 
-    lateinit var database: KCalendarDatabase
-    lateinit var repository: KCalendarRepository
-    lateinit var remoteConfigRepository: RemoteConfigRepository
-
-    override fun onCreate() {
-        super.onCreate()
-        
-        database = Room.databaseBuilder(
+    val database: KCalendarDatabase by lazy {
+        Room.databaseBuilder(
             this,
             KCalendarDatabase::class.java,
             KCalendarDatabase.DATABASE_NAME
         ).fallbackToDestructiveMigration().build()
+    }
 
-        repository = KCalendarRepository(database.festivalDao(), database.proverbDao())
+    val repository: KCalendarRepository by lazy {
+        KCalendarRepository(database.festivalDao(), database.proverbDao())
+    }
 
+    val remoteConfigRepository: RemoteConfigRepository by lazy {
         val moshi = Moshi.Builder()
             .add(KotlinJsonAdapterFactory())
             .build()
@@ -51,6 +51,13 @@ class KoshurCalendarApp : Application() {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("User-Agent", "KoshurCalendar-App/1.0.6")
+                    .header("Cache-Control", "no-cache")
+                    .build()
+                chain.proceed(request)
+            }
             .build()
             
         val retrofit = Retrofit.Builder()
@@ -60,104 +67,152 @@ class KoshurCalendarApp : Application() {
             .build()
             
         val configService = retrofit.create(ConfigService::class.java)
-        remoteConfigRepository = RemoteConfigRepository(this, configService, database.festivalDao(), moshi)
-
-        seedDatabase()
-        initHijriEngine()
-        scheduleNotificationWorker()
+        RemoteConfigRepository(this, configService, database.festivalDao(), moshi)
     }
 
-    private fun initHijriEngine() {
+    override fun onCreate() {
+        super.onCreate()
+        Log.d(TAG, "Application onCreate")
+        
         applicationScope.launch {
-            val config = remoteConfigRepository.getCachedConfig()
-            if (config != null) {
-                HijriEngine.updateConfig(config.islamicOverrides, config.knownMonthLengths)
+            try {
+                database
+                repository
+                val configRepo = remoteConfigRepository
+
+                seedDatabase()
+                initHijriEngine()
+                scheduleNotificationWorker()
+                
+                kotlinx.coroutines.delay(2000)
+                configRepo.syncConfig()
+            } catch (e: Exception) {
+                Log.e(TAG, "Critical startup failure", e)
             }
         }
     }
 
-    private fun seedDatabase() {
+    private fun initHijriEngine() {
         applicationScope.launch {
-            // Check if festivals already exist to avoid heavy re-seeding on every launch
+             try {
+                val config = remoteConfigRepository.getCachedConfig()
+                if (config != null) {
+                    HijriEngine.updateConfig(config.islamicOverrides, config.knownMonthLengths)
+                }
+            } catch (e: Exception) { }
+        }
+    }
+
+    private suspend fun seedDatabase() {
+        try {
             repository.getAllFestivals().firstOrNull()?.let { existing ->
                 if (existing.isNotEmpty()) {
-                    // Update engine immediately if we have data
-                    initHijriEngine()
-                    return@launch 
+                    val has2027 = existing.any { it.gregorianDate == "2027-01-15" }
+                    if (has2027) return
+                    database.festivalDao().deleteAllFestivals()
                 }
             }
+        } catch (e: Exception) { }
 
-            // Seed 2026 J&K Holidays
-            repository.insertFestivals(listOf(
-                // Annexure A: UT Wide Public Holidays
-                Festival(name = "Guru Gobind Singh Ji's Birthday", gregorianDate = "2026-01-05", description = "Guru Gobind Singh Ji's Birthday anniversary.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Republic Day", gregorianDate = "2026-01-26", description = "National Day of India.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Shab-i-Miraj*", hijriMonth = 7, hijriDay = 27, description = "Commemorates the Prophet's night journey and ascension.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Mahashivratri (Herath)", gregorianDate = "2026-02-15", description = "Significant festival for Kashmiri Pandits.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Shab-i-Qadr*", hijriMonth = 9, hijriDay = 27, description = "The night when the Quran was first revealed.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Jumat-ul-Vida*", description = "The last Friday of Ramadan.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Nauroz*", gregorianDate = "2026-03-21", description = "Persian New Year.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Eid-ul-Fitr*", hijriMonth = 10, hijriDay = 1, description = "Festival marking the end of Ramadan.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Ramanavami", gregorianDate = "2026-03-26", description = "Birthday of Lord Rama.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Baisakhi", gregorianDate = "2026-04-14", description = "Sikh New Year and harvest festival.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Dr. B.R. Ambedkar Birthday", gregorianDate = "2026-04-14", description = "Birth anniversary of the architect of the Indian Constitution.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Buddha Purnima", gregorianDate = "2026-05-01", description = "Birthday of Gautama Buddha.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Eid-ul-Azha*", hijriMonth = 12, hijriDay = 10, description = "Festival of Sacrifice.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Ashura*", hijriMonth = 1, hijriDay = 10, description = "Day of mourning.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Independence Day", gregorianDate = "2026-08-15", description = "Independence Day of India.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Janmashtami", gregorianDate = "2026-09-04", description = "Birthday of Lord Krishna.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Birthday of Maharaja Hari Singh Ji", gregorianDate = "2026-09-23", description = "Birth anniversary of Maharaja Hari Singh Ji.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Eid-i-Milad-ul-Nabi*", hijriMonth = 3, hijriDay = 12, description = "Prophet's Birthday.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Friday following Eid-i-Milad-ul-Nabi*", hijriMonth = 3, hijriDay = 19, description = "Special prayers following Eid-i-Milad.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Mahatma Gandhi's Birthday", gregorianDate = "2026-10-02", description = "Gandhi Jayanti.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Mahanavami", gregorianDate = "2026-10-20", description = "Ninth day of Navratri.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Dussehra", gregorianDate = "2026-10-20", description = "Victory of good over evil.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Accession Day", gregorianDate = "2026-10-26", description = "Accession of J&K to India.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Diwali", gregorianDate = "2026-11-08", description = "Festival of Lights.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Guru Nanak Dev Ji's Birthday", gregorianDate = "2026-11-24", description = "Birth anniversary of Guru Nanak Dev Ji.", festivalType = FestivalType.ANNEXURE_A),
-                Festival(name = "Christmas Day", gregorianDate = "2026-12-25", description = "Christmas.", festivalType = FestivalType.ANNEXURE_A),
+        try {
+            val h = mutableListOf<Festival>()
 
-                // Annexure B: Provincial Public Holidays
-                Festival(name = "Holi", gregorianDate = "2026-03-03", description = "Provincial Holiday (Jammu Province).", festivalType = FestivalType.ANNEXURE_B),
-                Festival(name = "1st Navratra", gregorianDate = "2026-03-19", description = "Provincial Holiday (Jammu Province).", festivalType = FestivalType.ANNEXURE_B),
-                Festival(name = "Guru Nabha Dass Ji's Birthday", gregorianDate = "2026-04-08", description = "Provincial Holiday (Jammu Province).", festivalType = FestivalType.ANNEXURE_B),
-                Festival(name = "Urs Shah-i-Hamdan Sahib", gregorianDate = "2026-05-24", description = "Provincial Holiday (Kashmir Province).", festivalType = FestivalType.ANNEXURE_B),
-                Festival(name = "Mela Khir Bhawani", gregorianDate = "2026-06-23", description = "Provincial Holiday (Kashmir Province).", festivalType = FestivalType.ANNEXURE_B),
-                Festival(name = "Urs Sheikh Noor-ud-Din Sahib", gregorianDate = "2026-10-09", description = "Provincial Holiday (Kashmir Province).", festivalType = FestivalType.ANNEXURE_B),
+            // --- MUSLIM HOLIDAYS (Dynamic Hijri-based for all years) ---
+            h.add(Festival(0, "Shab-i-Miraj*", null, null, 7, 27, "Commemorates the Prophet's night journey and ascension. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Shab-i-Qadr*", null, null, 9, 27, "The night when the Quran was first revealed. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Jumat-ul-Vida*", null, null, null, null, "The last Friday of Ramadan. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Eid-ul-Fitr*", null, null, 10, 1, "Festival marking the end of Ramadan. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Eid-ul-Azha*", null, null, 12, 10, "Festival of Sacrifice. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Eid-ul-Azha Day 2*", null, null, 12, 11, "Festival of Sacrifice Day 2. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Ashura*", null, null, 1, 10, "10th Muharram mourning day. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Eid-i-Milad-ul-Nabi*", null, null, 3, 12, "Prophet's Birthday. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Friday following Eid-i-Milad-ul-Nabi*", null, null, null, null, "Special prayers following Eid-i-Milad. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Friday following Shab-i-Miraj*", null, null, null, null, "Provincial Holiday (Kashmir Province).", FestivalType.ANNEXURE_B))
+            h.add(Festival(0, "Urs Shah-i-Hamdan Sahib", null, null, 12, 6, "Provincial Holiday (Kashmir Province).", FestivalType.ANNEXURE_B))
+            h.add(Festival(0, "Urs Sheikh Noor-ud-Din Sahib", null, null, 4, 26, "Provincial Holiday (Kashmir Province).", FestivalType.ANNEXURE_B))
 
-                // Annexure C: District Specific Holidays
-                Festival(name = "Urs Mir Syed Ali Hamadani", gregorianDate = "2026-06-21", description = "District Specific Holiday (Kulgam).", festivalType = FestivalType.ANNEXURE_C),
-                Festival(name = "Urs Shah Asrar-ud-Din Sahib", gregorianDate = "2026-11-10", description = "District Specific Holiday (Kishtwar).", festivalType = FestivalType.ANNEXURE_C),
+            // --- 2026 GENERAL & REGIONAL HOLIDAYS ---
+            h.add(Festival(0, "Guru Gobind Singh Ji's Birthday", "2026-01-05", null, null, null, "Guru Gobind Singh Ji's Birthday. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Republic Day", "2026-01-26", null, null, null, "National Day of India. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Mahashivratri (Herath)", "2026-02-15", null, null, null, "Kashmiri Pandit Shivratri Festival. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "1st Navratra", "2026-03-19", null, null, null, "Beginning of Navratri. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Nauroz*", "2026-03-21", null, null, null, "Persian New Year. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Ramanavami", "2026-03-26", null, null, null, "Birthday of Lord Rama. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Baisakhi", "2026-04-14", null, null, null, "Harvest festival. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Dr. B.R. Ambedkar Birthday", "2026-04-14", null, null, null, "Birth anniversary of Dr. B.R. Ambedkar. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Buddha Purnima", "2026-05-01", null, null, null, "Birthday of Lord Buddha. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Independence Day", "2026-08-15", null, null, null, "Independence Day of India. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Janmashtami", "2026-09-04", null, null, null, "Birthday of Lord Krishna. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Birthday of Maharaja Hari Singh Ji", "2026-09-23", null, null, null, "Birth anniversary of Maharaja Hari Singh Ji. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Mahatma Gandhi's Birthday", "2026-10-02", null, null, null, "Gandhi Jayanti. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Mahanavami", "2026-10-20", null, null, null, "Ninth day of Navratri. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Dussehra", "2026-10-20", null, null, null, "Victory of good over evil. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Accession Day", "2026-10-26", null, null, null, "Accession of J&K to India. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Diwali", "2026-11-08", null, null, null, "Festival of Lights. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Guru Nanak Dev Ji's Birthday", "2026-11-24", null, null, null, "Guru Nanak Dev Ji Jayanti. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Christmas Day", "2026-12-25", null, null, null, "Christmas Day. (All J&K)", FestivalType.ANNEXURE_A))
 
-                // Annexure D: Restricted Holidays
-                Festival(name = "Parshuram Jayanti", gregorianDate = "2026-04-19", description = "Restricted Holiday.", festivalType = FestivalType.ANNEXURE_D),
-                Festival(name = "Martyr's Day of Guru Arjan Dev Ji", gregorianDate = "2026-06-16", description = "Restricted Holiday.", festivalType = FestivalType.ANNEXURE_D),
-                Festival(name = "Kabir Jayanti", gregorianDate = "2026-06-29", description = "Restricted Holiday.", festivalType = FestivalType.ANNEXURE_D),
-                Festival(name = "Raksha Bandhan", gregorianDate = "2026-08-28", description = "Restricted Holiday.", festivalType = FestivalType.ANNEXURE_D),
-                Festival(name = "Guru Teg Bahadur Ji's Martyrdom Day", gregorianDate = "2026-12-14", description = "Restricted Holiday.", festivalType = FestivalType.ANNEXURE_D)
-            ))
+            // --- 2027 GENERAL HOLIDAYS (EXCLUDING MUSLIM DYNAMIC) ---
+            h.add(Festival(0, "Guru Gobind Singh Ji's Birthday", "2027-01-15", null, null, null, "Guru Gobind Singh Ji's Birthday anniversary. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Republic Day", "2027-01-26", null, null, null, "National Day of India. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Mahashivratri (Herath)", "2027-03-06", null, null, null, "Kashmiri Pandit Shivratri Festival. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Nauroz*", "2027-03-21", null, null, null, "Persian New Year. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "1st Navratra", "2027-04-07", null, null, null, "Beginning of Navratri festival. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Baisakhi", "2027-04-14", null, null, null, "Sikh New Year and harvest festival. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Dr. B.R. Ambedkar Birthday", "2027-04-14", null, null, null, "Birth anniversary of Dr. B.R. Ambedkar. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Ramnavami", "2027-04-15", null, null, null, "Birthday of Lord Rama. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Buddha Purnima", "2027-05-20", null, null, null, "Birthday of Gautama Buddha. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Guru Hargobind Ji's Birthday", "2027-07-05", null, null, null, "Birth anniversary of Guru Hargobind Ji. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Independence Day", "2027-08-15", null, null, null, "Independence Day of India. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Janmashtami", "2027-08-25", null, null, null, "Birthday of Lord Krishna. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Birthday of Maharaja Hari Singh Ji", "2027-09-23", null, null, null, "Birth anniversary of Maharaja Hari Singh Ji. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Mahatma Gandhi's Birthday", "2027-10-02", null, null, null, "Gandhi Jayanti. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Mahanavami", "2027-10-08", null, null, null, "Ninth day of Navratri. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Dussehra", "2027-10-09", null, null, null, "Victory of good over evil. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Accession Day", "2027-10-26", null, null, null, "Accession of J&K to India. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Diwali", "2027-10-29", null, null, null, "Festival of Lights. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Guru Nanak Dev Ji's Birthday", "2027-11-14", null, null, null, "Birth anniversary of Guru Nanak Dev Ji. (All J&K)", FestivalType.ANNEXURE_A))
+            h.add(Festival(0, "Christmas Day", "2027-12-25", null, null, null, "Christmas Day. (All J&K)", FestivalType.ANNEXURE_A))
+
+            // --- 2027 PROVINCIAL / LOCAL / RESTRICTED HOLIDAYS ---
+            h.add(Festival(0, "Lohri", "2027-01-13", null, null, null, "Provincial Holiday (Jammu Province).", FestivalType.ANNEXURE_B))
+            h.add(Festival(0, "Shri Guru Ravi Das Ji's Birthday", "2027-02-20", null, null, null, "Provincial Holiday (Jammu Province).", FestivalType.ANNEXURE_B))
+            h.add(Festival(0, "Holi", "2027-03-23", null, null, null, "Provincial Holiday (Jammu Province).", FestivalType.ANNEXURE_B))
+            h.add(Festival(0, "Mela Khir Bhawani", "2027-06-11", null, null, null, "Provincial Holiday (Kashmir Province).", FestivalType.ANNEXURE_B))
+
+            h.add(Festival(0, "Good Friday", "2027-03-26", null, null, null, "District Specific Holiday (Jammu District).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Mela Bahu Fort", "2027-04-15", null, null, null, "District Specific Holiday (Jammu District).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Mahavir Jayanti", "2027-04-19", null, null, null, "District Specific Holiday (Jammu District).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Sarthal Devi Ji Yatra", "2027-07-11", null, null, null, "District Specific Holiday (Kishtwar District Day 1).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Sarthal Devi Ji Yatra Day 2", "2027-07-12", null, null, null, "District Specific Holiday (Kishtwar District Day 2).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Kailash Yatra", "2027-08-30", null, null, null, "District Specific Holiday (Bhaderwah & Bhalla Tehsils Day 1).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Kailash Yatra Day 2", "2027-08-31", null, null, null, "District Specific Holiday (Bhaderwah & Bhalla Tehsils Day 2).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Mela Pat", "2027-09-05", null, null, null, "District Specific Holiday (Bhaderwah & Bhalla Tehsils Day 1).", FestivalType.ANNEXURE_C))
+            h.add(Festival(0, "Mela Pat Day 2", "2027-09-06", null, null, null, "District Specific Holiday (Bhaderwah & Bhalla Tehsils Day 2).", FestivalType.ANNEXURE_C))
+
+            h.add(Festival(0, "Parshuram Jayanti", "2027-05-08", null, null, null, "Restricted Holiday (Jammu Province).", FestivalType.ANNEXURE_D))
+            h.add(Festival(0, "Kabir Jayanti", "2027-06-18", null, null, null, "Restricted Holiday (Jammu Province).", FestivalType.ANNEXURE_D))
+            h.add(Festival(0, "Raksha Bandhan", "2027-08-17", null, null, null, "Restricted Holiday.", FestivalType.ANNEXURE_D))
+
+            repository.insertFestivals(h)
 
             repository.insertProverbs(listOf(
                 Proverb(kashmiriText = "Koshur mahaniv banun chu mushkil.", transliteration = "Koshur mahaniv banun chu mushkil.", meaning = "It is difficult to be a (true) Kashmiri."),
                 Proverb(kashmiriText = "Yath maali thap, tath maali daph.", transliteration = "Yath maali thap, tath maali daph.", meaning = "Whatever you hold, hold it firmly.")
             ))
             
-            // Re-initialize Hijri Engine after seeding
             initHijriEngine()
-            
-            // Sync with remote server (GitHub) for the latest overrides
-            try {
-                remoteConfigRepository.syncConfig()
-            } catch (e: Exception) {
-                // Silently handle sync failure during background seed
-            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Database seed failure", e)
         }
     }
 
     private fun scheduleNotificationWorker() {
-        val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(24, TimeUnit.HOURS)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-            .build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork("festival_notification_work", ExistingPeriodicWorkPolicy.KEEP, workRequest)
+        try {
+            val workRequest = PeriodicWorkRequestBuilder<NotificationWorker>(24, TimeUnit.HOURS)
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build()
+            WorkManager.getInstance(this).enqueueUniquePeriodicWork("festival_notification_work", ExistingPeriodicWorkPolicy.KEEP, workRequest)
+        } catch (e: Exception) { }
     }
 }
