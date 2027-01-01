@@ -36,12 +36,9 @@
             <i class="fa-solid fa-shield-halved text-primary" style="font-size: 52px;"></i>
         </div>
         <h4 class="fw-bold mb-2">Admin Security Authentication</h4>
-        <p class="text-muted small mb-4">Click below to open Google Account verification for your logged-in Google account.</p>
+        <p class="text-muted small mb-4">Sign in to Google as <strong>lonesalis4@gmail.com</strong> in this browser first, then continue below. Other accounts cannot access the admin panel.</p>
 
-        <!-- Dynamic Account Verification Trigger -->
-        <button class="btn btn-primary w-100 py-2.5 fw-bold mb-3 fs-6" onclick="triggerGoogleAccountAuth()">
-            <i class="fa-brands fa-google me-2"></i>Sign In with Google Account
-        </button>
+        <div id="googleSignInButton" class="d-flex justify-content-center mb-3"></div>
 
         <div id="authError" class="alert alert-danger mt-2 py-2 small d-none"></div>
     </div>
@@ -62,11 +59,12 @@
     </nav>
 
     <div class="container">
+        <div id="dashboardMessage" class="alert d-none" role="status"></div>
 
-        <!-- Broadcast Live Push Notification -->
+        <!-- Broadcast Notification -->
         <div class="card">
             <div class="card-header text-primary">
-                <i class="fa-solid fa-paper-plane me-2"></i>1. Broadcast Instant Live Push Notification
+                <i class="fa-solid fa-paper-plane me-2"></i>1. Broadcast Notification (delivered on app sync)
             </div>
             <div class="card-body">
                 <form id="notifForm">
@@ -78,7 +76,7 @@
                         <label class="form-label fw-semibold">Message Body</label>
                         <textarea id="notifBody" class="form-control" rows="2" placeholder="Enter message details for all app users..." required></textarea>
                     </div>
-                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-broadcast-tower me-2"></i>Broadcast to All App Users</button>
+                    <button type="submit" class="btn btn-primary"><i class="fa-solid fa-broadcast-tower me-2"></i>Publish Notification</button>
                 </form>
             </div>
         </div>
@@ -161,6 +159,11 @@
 <script>
     const AUTHORIZED_EMAIL = "lonesalis4@gmail.com";
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyY362P9qb3K_4C8yPww_JnXE45s3fW785cHrX63elqZKbAR_ztir0fvhblGoRna3-ZxQ/exec";
+    let adminIdToken = null;
+    let adminTokenExpiresAt = 0;
+    let adminTokenTimer = null;
+    let configLoaded = false;
+    let storageSummary = "configured spreadsheet";
 
     let currentConfig = {
         lastUpdated: new Date().toISOString(),
@@ -180,22 +183,79 @@
         festivals: []
     };
 
-    function triggerGoogleAccountAuth() {
-        const userEmail = prompt("Google Sign-In Verification:\n\nSelect/Enter your logged-in Google Account email:");
-        if (userEmail) {
-            verifyAccount(userEmail.trim());
-        }
+    function initializeGoogleSignIn() {
+        requestScriptApi("authConfig")
+            .then(config => {
+                if (!config.clientId || !window.google || !google.accounts || !google.accounts.id) {
+                    showError("Google Sign-In is not configured. Set GOOGLE_OAUTH_CLIENT_ID in Apps Script properties.");
+                    return;
+                }
+                if (config.storageError) {
+                    showError("Apps Script cannot open the configured spreadsheet: " + config.storageError);
+                } else if (config.spreadsheetConfigured) {
+                    storageSummary = (config.spreadsheetName || "Google Sheet") +
+                        " (ID ending " + config.spreadsheetIdSuffix + ")";
+                }
+                google.accounts.id.initialize({
+                    client_id: config.clientId,
+                    callback: handleGoogleCredential,
+                    login_hint: AUTHORIZED_EMAIL,
+                    auto_select: false,
+                    cancel_on_tap_outside: false
+                });
+                google.accounts.id.renderButton(document.getElementById("googleSignInButton"), {
+                    type: "standard", theme: "filled_blue", size: "large", text: "signin_with", width: 320
+                });
+                if (!config.spreadsheetConfigured) {
+                    showError("Admin sign-in is ready, but Apps Script still needs the SPREADSHEET_ID property.");
+                }
+            })
+            .catch(() => showError("Could not load Google Sign-In configuration. Please try again."));
     }
 
-    function verifyAccount(email) {
-        if (email && email.toLowerCase() === AUTHORIZED_EMAIL.toLowerCase()) {
+    function requestScriptApi(action) {
+        return new Promise((resolve, reject) => {
+            const callbackName = "__koshurJsonp" + Date.now() + Math.floor(Math.random() * 10000);
+            const script = document.createElement("script");
+            const timeout = setTimeout(() => finish(new Error("Google Apps Script request timed out.")), 15000);
+            function finish(error, data) {
+                clearTimeout(timeout);
+                delete window[callbackName];
+                script.remove();
+                if (error) reject(error);
+                else resolve(data);
+            }
+            window[callbackName] = data => finish(null, data);
+            script.onerror = () => finish(new Error("Could not reach Google Apps Script."));
+            script.src = SCRIPT_URL + "?action=" + encodeURIComponent(action) +
+                "&callback=" + encodeURIComponent(callbackName) + "&t=" + Date.now();
+            document.head.appendChild(script);
+        });
+    }
+
+    function handleGoogleCredential(response) {
+        try {
+            const encoded = response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+            const claims = JSON.parse(atob(encoded + "=".repeat((4 - encoded.length % 4) % 4)));
+            const email = String(claims.email || "").toLowerCase();
+            if (email !== AUTHORIZED_EMAIL || claims.email_verified !== true || claims.exp * 1000 <= Date.now()) {
+                showError("Access denied. Sign in with the authorized Google account.");
+                return;
+            }
+            adminIdToken = response.credential;
+            adminTokenExpiresAt = claims.exp * 1000;
             unlockAdmin(email);
-        } else {
-            showError("Access Denied: Google Account (" + (email || "Selected") + ") is not authorized for administrator access.");
+        } catch (error) {
+            showError("Google sign-in could not be verified. Please try again.");
         }
     }
 
     function unlockAdmin(email) {
+        if (adminTokenTimer) clearTimeout(adminTokenTimer);
+        adminTokenTimer = setTimeout(() => {
+            logout();
+            showError("Your Google sign-in expired. Sign in again to continue.");
+        }, Math.max(0, adminTokenExpiresAt - Date.now()));
         document.getElementById('authOverlay').classList.add('d-none');
         document.getElementById('adminDashboard').classList.remove('d-none');
         document.getElementById('authBadge').innerHTML = '<i class="fa-solid fa-shield-halved me-1"></i>Administrator Active';
@@ -203,6 +263,11 @@
     }
 
     function logout() {
+        if (adminTokenTimer) clearTimeout(adminTokenTimer);
+        adminTokenTimer = null;
+        adminIdToken = null;
+        adminTokenExpiresAt = 0;
+        if (window.google?.accounts?.id) google.accounts.id.disableAutoSelect();
         document.getElementById('adminDashboard').classList.add('d-none');
         document.getElementById('authOverlay').classList.remove('d-none');
         document.getElementById('authError').classList.add('d-none');
@@ -216,8 +281,12 @@
 
     document.getElementById('notifForm').addEventListener('submit', function(e) {
         e.preventDefault();
-        const title = document.getElementById('notifTitle').value;
-        const body = document.getElementById('notifBody').value;
+        const title = document.getElementById('notifTitle').value.trim();
+        const body = document.getElementById('notifBody').value.trim();
+        if (!title || !body) {
+            showDashboardMessage("Enter both a notification title and message.", "warning");
+            return;
+        }
 
         currentConfig.broadcastNotification = {
             id: "notif_" + Date.now(),
@@ -233,16 +302,21 @@
 
     function addOverride() {
         const gregDate = document.getElementById('gregDate').value;
-        const hYear = parseInt(document.getElementById('hijriYear').value) || 1448;
+        const hYear = parseInt(document.getElementById('hijriYear').value, 10);
         const hMonth = parseInt(document.getElementById('hijriMonth').value);
-        const hDay = parseInt(document.getElementById('hijriDay').value) || 1;
+        const hDay = parseInt(document.getElementById('hijriDay').value, 10);
 
-        if(!gregDate || !hMonth) {
-            alert("Please select a valid Gregorian Date and Hijri Month (1-12).");
+        if (!gregDate || !Number.isInteger(hYear) || hYear < 1 || hYear > 3000 ||
+            !Number.isInteger(hMonth) || hMonth < 1 || hMonth > 12 ||
+            !Number.isInteger(hDay) || hDay < 1 || hDay > 30) {
+            alert("Enter a Gregorian date, Hijri year (1-3000), month (1-12), and day (1-30).");
             return;
         }
 
         if (!currentConfig.islamicOverrides) currentConfig.islamicOverrides = [];
+        currentConfig.islamicOverrides = currentConfig.islamicOverrides.filter(
+            override => override.gregorianDate !== gregDate
+        );
 
         currentConfig.islamicOverrides.push({
             gregorianDate: gregDate,
@@ -253,18 +327,17 @@
 
         generateConfig();
         saveToGoogleSheets();
-        alert("Moon Sighting Override Added & Pushed to Google Sheets!");
     }
 
     function setBannerMessage() {
         const msg = document.getElementById('adminMsgText').value;
-        if (!msg) {
+        if (!msg.trim()) {
             alert("Please enter a message.");
             return;
         }
 
         currentConfig.adminMessage = {
-            message: msg,
+            message: msg.trim(),
             startDate: new Date().toISOString().substring(0, 10),
             endDate: "2027-12-31"
         };
@@ -274,6 +347,15 @@
     }
 
     function saveToGoogleSheets() {
+        if (!adminIdToken || adminTokenExpiresAt <= Date.now()) {
+            logout();
+            showError("Your Google sign-in expired. Sign in again to continue.");
+            return;
+        }
+        if (!configLoaded) {
+            showDashboardMessage("Config has not loaded from Google Sheets yet; retry Fetch before saving.", "warning");
+            return;
+        }
         try {
             const textContent = document.getElementById('rawJson').value;
             if (textContent) {
@@ -284,31 +366,65 @@
             return;
         }
 
+        currentConfig.configReady = true;
         currentConfig.lastUpdated = new Date().toISOString();
         generateConfig();
 
+        const submittedConfig = JSON.parse(JSON.stringify(currentConfig));
+        showDashboardMessage("Submitting update to Google Apps Script…", "info");
         fetch(SCRIPT_URL, {
             method: 'POST',
             mode: 'no-cors',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(currentConfig)
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({ idToken: adminIdToken, config: submittedConfig })
         }).then(() => {
-            alert("✅ SUCCESS!\n\nYour update has been pushed directly to Google Sheets! All mobile app users will receive this update on their next sync.");
+            return requestScriptApi("getConfig");
+        }).then(savedConfig => {
+            if (!savedConfig || savedConfig.status === "error") {
+                throw new Error(savedConfig?.message || "Apps Script returned no config.");
+            }
+            if (stableJson(savedConfig) !== stableJson(submittedConfig)) {
+                throw new Error("Read-back from " + storageSummary + " does not match the submitted config. Check the configured sheet and Apps Script execution log.");
+            }
+            currentConfig = savedConfig;
+            generateConfig();
+            showDashboardMessage("Saved to " + storageSummary + " → Config!A1. App users receive updates on their next successful sync.", "success");
         }).catch(err => {
-            alert("❌ Error sending to Google Sheets: " + err);
+            showDashboardMessage("Save failed: " + err.message, "danger");
         });
     }
 
     function fetchFromGoogleSheets() {
-        fetch(SCRIPT_URL + "?action=getConfig&t=" + Date.now())
-            .then(res => res.json())
+        configLoaded = false;
+        showDashboardMessage("Loading config from Google Sheets…", "info");
+        requestScriptApi("getConfig")
             .then(data => {
-                if (data && typeof data === 'object') {
-                    currentConfig = data;
-                    generateConfig();
+                if (data?.status === "error") throw new Error(data.message || "Apps Script returned an error.");
+                if (!data || typeof data !== "object") throw new Error("Google Apps Script returned invalid config.");
+                currentConfig = data;
+                configLoaded = true;
+                generateConfig();
+                if (data.configReady !== true) {
+                    showDashboardMessage("Connected to " + storageSummary + ", but Config!A1 is empty. Publish an update to initialize it.", "warning");
+                } else {
+                    showDashboardMessage("Loaded config from " + storageSummary + " → Config!A1.", "success");
                 }
             })
-            .catch(err => { });
+            .catch(err => showDashboardMessage("Could not load Google Sheets config: " + err.message, "danger"));
+    }
+
+    function stableJson(value) {
+        if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+        if (value && typeof value === "object") {
+            return "{" + Object.keys(value).sort().map(key => JSON.stringify(key) + ":" + stableJson(value[key])).join(",") + "}";
+        }
+        return JSON.stringify(value);
+    }
+
+    function showDashboardMessage(message, type) {
+        const element = document.getElementById("dashboardMessage");
+        element.className = "alert alert-" + type;
+        element.innerText = message;
     }
 
     function generateConfig() {
@@ -333,5 +449,6 @@
         alert("Copied config JSON to clipboard!");
     }
 </script>
+<script src="https://accounts.google.com/gsi/client" async defer onload="initializeGoogleSignIn()"></script>
 </body>
 </html>
